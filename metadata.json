@@ -1,0 +1,5 @@
+{
+  "name": "Global Timezone Meeting Planner",
+  "description": "A Telegram Mini App to find the best meeting times across multiple timezones.",
+  "requestFramePermissions": []
+}
