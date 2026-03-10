@@ -44,8 +44,20 @@ const WORKING_HOURS_END = 17;
 // --- Telegram SDK Helper ---
 declare global {
   interface Window {
+    show_10710783?: (config?: string | {
+      type: string;
+      inAppSettings?: {
+        frequency: number;
+        capping: number;
+        interval: number;
+        timeout: number;
+        everyPage: boolean;
+      }
+    }) => Promise<void>;
     Telegram?: {
       WebApp: {
+        version: string;
+        isVersionAtLeast: (version: string) => boolean;
         ready: () => void;
         expand: () => void;
         close: () => void;
@@ -75,15 +87,54 @@ export default function App() {
   const [preferredStart, setPreferredStart] = useState(9);
   const [preferredEnd, setPreferredEnd] = useState(17);
   const [copied, setCopied] = useState(false);
+  const [isPro, setIsPro] = useState(false);
 
   useEffect(() => {
     if (window.Telegram?.WebApp) {
-      window.Telegram.WebApp.ready();
-      window.Telegram.WebApp.expand();
+      const webApp = window.Telegram.WebApp;
+      webApp.ready();
+      
+      // expand() is supported since 6.0, but let's be safe
+      if (webApp.expand) {
+        webApp.expand();
+      }
+    }
+
+    // Initialize In-App Interstitial
+    if (typeof window.show_10710783 === 'function') {
+      window.show_10710783({
+        type: 'inApp',
+        inAppSettings: {
+          frequency: 2,
+          capping: 0.1,
+          interval: 30,
+          timeout: 5,
+          everyPage: false
+        }
+      });
     }
   }, []);
 
   // --- Logic ---
+
+  const handleAdTrigger = () => {
+    if (typeof window.show_10710783 === 'function') {
+      window.show_10710783('pop').then(() => {
+        // Reward function: Executed after user watches the ad
+        setIsPro(true);
+        
+        const webApp = window.Telegram?.WebApp;
+        if (webApp && webApp.isVersionAtLeast('6.1') && webApp.HapticFeedback) {
+          webApp.HapticFeedback.notificationOccurred('success');
+        }
+      }).catch((err) => {
+        console.error('Ad failed to show', err);
+      });
+    } else {
+      // Fallback to smartlink if SDK function not ready
+      window.open('https://your-monetag-smartlink-url.com', '_blank');
+    }
+  };
 
   const hoursArray = Array.from({ length: 24 }, (_, i) => i);
 
@@ -137,8 +188,9 @@ export default function App() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
     
-    if (window.Telegram?.WebApp?.HapticFeedback) {
-      window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+    const webApp = window.Telegram?.WebApp;
+    if (webApp && webApp.isVersionAtLeast('6.1') && webApp.HapticFeedback) {
+      webApp.HapticFeedback.notificationOccurred('success');
     }
   };
 
@@ -151,8 +203,14 @@ export default function App() {
       text += `${tz.name}: ${formatInTimeZone(date, tz.tz, 'h:mm a')}\n`;
     });
 
-    if (window.Telegram?.WebApp) {
-      window.Telegram.WebApp.switchInlineQuery(text);
+    const webApp = window.Telegram?.WebApp;
+    if (webApp) {
+      if (webApp.isVersionAtLeast('6.7')) {
+        webApp.switchInlineQuery(text);
+      } else {
+        // Fallback for older versions: just copy to clipboard (already done above)
+        console.log('switchInlineQuery not supported on this version');
+      }
     } else {
       handleCopy();
     }
@@ -322,10 +380,16 @@ export default function App() {
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-widest text-[#999]">Smart Suggestions</h2>
             <button 
-              onClick={() => window.open('https://your-monetag-smartlink-url.com', '_blank')}
-              className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 transition-colors"
+              onClick={isPro ? undefined : handleAdTrigger}
+              className={`text-[10px] font-bold flex items-center gap-1 transition-colors ${
+                isPro ? 'text-emerald-600' : 'text-indigo-600 hover:text-indigo-700'
+              }`}
             >
-              Unlock Pro <ExternalLink className="w-2.5 h-2.5" />
+              {isPro ? (
+                <>Pro Active <Check className="w-2.5 h-2.5" /></>
+              ) : (
+                <>Unlock Pro <ExternalLink className="w-2.5 h-2.5" /></>
+              )}
             </button>
           </div>
           <div className="grid gap-3">
@@ -384,19 +448,28 @@ export default function App() {
               <Globe className="w-6 h-6 text-indigo-500" />
             </div>
             <div className="space-y-1">
-              <h4 className="text-sm font-bold text-zinc-900">Support Free Development</h4>
+              <h4 className="text-sm font-bold text-zinc-900">
+                {isPro ? 'Thank you for your support!' : 'Support Free Development'}
+              </h4>
               <p className="text-[11px] text-zinc-500 leading-relaxed max-w-[200px]">
-                Help us keep this tool free for the remote community.
+                {isPro 
+                  ? 'You have unlocked all premium suggestions and features.' 
+                  : 'Help us keep this tool free for the remote community.'}
               </p>
             </div>
             
-            {/* Monetag Banner Placeholder / Smartlink Trigger */}
+            {/* Monetag SDK Trigger */}
             <div id="ad-container" className="w-full min-h-[50px] flex items-center justify-center">
               <button 
-                onClick={() => window.open('https://your-monetag-smartlink-url.com', '_blank')}
-                className="w-full py-3 bg-white border border-indigo-200 text-indigo-600 text-xs font-bold rounded-xl hover:bg-indigo-50 transition-all active:scale-95 flex items-center justify-center gap-2"
+                onClick={handleAdTrigger}
+                className={`w-full py-3 border text-xs font-bold rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 ${
+                  isPro 
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-600' 
+                    : 'bg-white border-indigo-200 text-indigo-600 hover:bg-indigo-50'
+                }`}
               >
-                Explore Premium Tools <ExternalLink className="w-3 h-3" />
+                {isPro ? 'Premium Active' : 'Explore Premium Tools'} 
+                {isPro ? <Check className="w-3 h-3" /> : <ExternalLink className="w-3 h-3" />}
               </button>
             </div>
             
